@@ -1,4 +1,8 @@
+from src.llm.llm_service import generate_response 
+from dotenv import load_dotenv
+ 
 
+from src.agents.intent_router import route_user_query
 import asyncio
 import json
 import tempfile
@@ -6,6 +10,26 @@ import importlib.util
 import inspect
 from pathlib import Path
 from datetime import datetime
+
+
+def generate_general_response(user_request: str) -> str:
+    """
+    Generate a general-purpose response using Gemini.
+    Does not invoke Cost Agent, FinOps Agent or MCP tools.
+    """
+
+    return generate_response(
+        prompt=user_request,
+        system_message=(
+            "You are a helpful technical AI assistant. "
+            "Answer general questions clearly and accurately. "
+            "Explain technical concepts with examples when useful. "
+            "Do not invent VMware infrastructure metrics, "
+            "cost savings or optimization findings. "
+            "Do not claim to have analysed infrastructure "
+            "unless an infrastructure analysis was actually run."
+        )
+    )
 
 
 # ============================================================
@@ -1099,75 +1123,150 @@ def save_supervisor_report(report):
 # 17. MAIN ORCHESTRATION WORKFLOW
 # ============================================================
 
+
 async def run_supervisor_agent(user_request: str) -> dict:
     """
-    Azure-callable workflow:
-      User request -> Cost Agent -> FinOps Agent -> Supervisor report.
-
-    No interactive input() is used here. The complete result is returned
-    to the Azure Foundry Responses handler.
+    Routes user requests to either:
+    1. General-purpose LLM response
+    2. Infrastructure Cost Agent -> FinOps Agent workflow
     """
+
     user_request = (user_request or "").strip()
+
     if not user_request:
-        raise ValueError("Please provide a valid infrastructure optimization request.")
+        raise ValueError("Please provide a valid request.")
 
     print("\n" + "=" * 65)
-    print("VMWARE MULTI-AGENT OPTIMIZATION WORKFLOW")
+    print("VMWARE MULTI-AGENT SUPERVISOR")
     print("=" * 65)
-    print(f"User request: {user_request}")
 
-    try:
-        # 1. Run the existing Cost Agent.
-        cost_report = await run_cost_agent(user_request)
-        cost_findings = extract_cost_findings(cost_report)
+    print("User request:", user_request)
 
-        if not cost_findings:
-            raise ValueError(
-                "Cost Agent returned no findings. Check its report structure "
-                "and whether the infrastructure data source is reachable."
-            )
+    # ------------------------------------------------
+    # 1. INTENT ROUTING
+    # ------------------------------------------------
 
-        print(f"Cost Agent findings received: {len(cost_findings)}")
+    route = route_user_query(user_request)
 
-        # 2. Run the existing FinOps Agent.
-        finops_report = await run_finops_agent(
-            user_request=user_request,
-            cost_findings=cost_findings,
-            cost_report=cost_report,
-        )
+    intent = route["intent"]
+    domains = route["domains"]
 
-        # 3. Consolidate the outputs.
-        supervisor_report = build_supervisor_report(
-            user_request=user_request,
-            cost_report=cost_report,
-            finops_report=finops_report,
-        )
+    print("\nDetected intent:", intent)
+    print("Selected domains:", domains)
 
-        # 4. Save the report and return it to the caller.
-        save_supervisor_report(supervisor_report)
-        markdown_report = create_markdown_report(supervisor_report)
+    # ------------------------------------------------
+    # 2. GENERAL QUESTIONS
+    # ------------------------------------------------
 
-        print("\n" + "=" * 65)
-        print("SUPERVISOR AGENT COMPLETED")
-        print("=" * 65)
-        print(markdown_report)
-        print("\nHuman approval is required before any RPA execution.")
+    if intent == "GENERAL_QA":
+
+        print("\nRouting to General Q&A.")
+        print("Infrastructure agents will not be invoked.")
+
+        answer = generate_general_response(
+        user_request
+    )
 
         return {
             "status": "completed",
-            "final_response": supervisor_report["final_supervisor_agent_response"],
-            "report": supervisor_report,
-            "markdown_report": markdown_report,
+            "intent": "GENERAL_QA",
+            "final_response": answer,
+            "markdown_report": answer,
+            "report": {
+                "user_request": user_request,
+                "intent": intent,
+                "domains": [],
+                "response": answer
+            }
         }
 
-    except Exception as error:
-        print("\n" + "=" * 65)
-        print("MULTI-AGENT WORKFLOW FAILED")
-        print("=" * 65)
-        print(f"{type(error).__name__}: {error}")
-        # Propagate the error so the Azure handler can return a useful
-        # failure message instead of silently returning an empty response.
-        raise
+    # ------------------------------------------------
+    # 3. INVALID REQUEST
+    # ------------------------------------------------
+
+    if intent == "INVALID":
+        raise ValueError("Unable to identify a valid user request.")
+
+    # ------------------------------------------------
+    # 4. INFRASTRUCTURE ANALYSIS
+    # ------------------------------------------------
+
+    if intent in [
+        "DOMAIN_ANALYSIS",
+        "FULL_INFRASTRUCTURE_ANALYSIS"
+    ]:
+
+        print("\nRouting to Infrastructure Analysis.")
+
+        try:
+
+            # Run Cost Agent
+            cost_report = await run_cost_agent(
+                user_request
+            )
+
+            cost_findings = extract_cost_findings(
+                cost_report
+            )
+
+            if not cost_findings:
+                raise ValueError(
+                    "Cost Agent returned no findings. "
+                    "Check the infrastructure data and analysis."
+                )
+
+            print(
+                f"\nCost Agent findings received: "
+                f"{len(cost_findings)}"
+            )
+
+            # Run FinOps Agent
+            finops_report = await run_finops_agent(
+                user_request=user_request,
+                cost_findings=cost_findings,
+                cost_report=cost_report
+            )
+
+            # Build the existing Supervisor report
+            supervisor_report = build_supervisor_report(
+                user_request=user_request,
+                cost_report=cost_report,
+                finops_report=finops_report
+            )
+
+            # Save reports
+            save_supervisor_report(
+                supervisor_report
+            )
+
+            markdown_report = create_markdown_report(
+                supervisor_report
+            )
+
+            print("\nSupervisor workflow completed.")
+
+            return {
+                "status": "completed",
+                "intent": intent,
+                "final_response": supervisor_report[
+                    "final_supervisor_agent_response"
+                ],
+                "report": supervisor_report,
+                "markdown_report": markdown_report
+            }
+
+        except Exception as error:
+
+            print("\nInfrastructure workflow failed.")
+            print(
+                f"{type(error).__name__}: {error}"
+            )
+
+            raise
+
+    raise ValueError(
+        f"Unsupported intent: {intent}"
+    )
 
 
 # ============================================================

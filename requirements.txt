@@ -7,3 +7,4 @@ openai==3.51.0
 Pillow==13.0.0
 PyMuPDF==2.1
 pytesseract==0.3.13
+uvicorn==0.54.0

@@ -466,35 +466,12 @@ def get_cost_agent_analysis() -> str:
 # SERVER STARTUP
 # ============================================================
 
-if __name__ == "__main__":
-    import os
-
-    mcp.settings.host = "0.0.0.0"
-    mcp.settings.port = int(os.getenv("PORT", "8000"))
-
-    print("Starting Infrastructure FinOps MCP Server...")
-    mcp.run(transport="streamable-http")
-
 
 
 # ============================================================
 # COMMON HELPERS
 # ============================================================
 
-def remove_origin_fields(data):
-    """Remove provenance fields recursively from MCP output."""
-
-    if isinstance(data, dict):
-        return {
-            key: remove_origin_fields(value)
-            for key, value in data.items()
-            if key not in ("data_origin", "source_dataset")
-        }
-
-    if isinstance(data, list):
-        return [remove_origin_fields(item) for item in data]
-
-    return data
 
 
 def response(payload):
@@ -565,85 +542,16 @@ def clean_records(df, limit=10):
 # DATASET CATALOG
 # ============================================================
 
-@mcp.tool()
-def get_dataset_catalog() -> str:
-    """Return the available infrastructure dataset catalog."""
-
-    candidates = [
-        PROCESSED / "dataset_catalog.json",
-        ROOT / "data" / "dataset_catalog.json"
-    ]
-
-    for path in candidates:
-        if path.exists():
-            try:
-                data = json.loads(path.read_text(encoding="utf-8"))
-                return response(data)
-            except Exception as exc:
-                return response({
-                    "status": "error",
-                    "message": str(exc)
-                })
-
-    return response({
-        "status": "unavailable",
-        "message": "Dataset catalog file was not found."
-    })
 
 
 # ============================================================
 # VMWARE
 # ============================================================
 
-@mcp.tool()
-def get_vmware_metrics(top_n: int = 10) -> str:
-    """Return VMware utilization and optimization findings."""
-
-    result = get_domain("vmware")
-
-    candidates = result.get("candidate_sample", [])
-
-    return response({
-        "domain": "vmware",
-        "total_metric_records": result.get("total_records"),
-        "total_recommendation_records": result.get(
-            "recommendation_records"
-        ),
-        "low_utilization_candidates": result.get(
-            "low_utilization_review_candidates"
-        ),
-        "utilization_summary": result.get("utilization_summary", {}),
-        "candidate_records": candidates[:max(1, min(top_n, 50))],
-        "financial_status": result.get("financial_status"),
-        "limitations": result.get("limitations", [])
-    })
-
 
 # ============================================================
 # STORAGE
 # ============================================================
-
-@mcp.tool()
-def get_storage_metrics(top_n: int = 30) -> str:
-    """Return storage performance and capacity findings."""
-
-    result = get_domain("storage")
-
-    capacity = result.get("capacity_analysis", {})
-    performance = result.get("performance_summary", [])
-    insights = result.get("optimization_insights", [])
-
-    return response({
-        "domain": "storage",
-        "performance_group_count": result.get(
-            "performance_group_count"
-        ),
-        "performance_summary": performance[:max(1, min(top_n, 100))],
-        "optimization_insights": insights[:20],
-        "capacity_analysis": capacity,
-        "financial_status": result.get("financial_status"),
-        "limitations": result.get("limitations", [])
-    })
 
 
 @mcp.tool()
@@ -854,12 +762,6 @@ def get_licensing_metrics(top_n: int = 10) -> str:
 # ============================================================
 # CONSOLIDATED COST AGENT ANALYSIS
 # ============================================================
-
-@mcp.tool()
-def get_cost_agent_analysis() -> str:
-    """Return the latest consolidated six-domain analysis."""
-
-    return response(load_analysis())
 
 
 # ============================================================

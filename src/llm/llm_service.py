@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 
 from dotenv import load_dotenv
-from openai import OpenAI
+from google import genai
+from google.genai import types
 
 
 # ============================================================
@@ -14,28 +15,24 @@ ROOT = Path(__file__).resolve().parents[2]
 
 load_dotenv(ROOT / ".env")
 
-FOUNDRY_API_KEY = os.getenv("FOUNDRY_API_KEY")
-FOUNDRY_ENDPOINT = os.getenv("FOUNDRY_ENDPOINT")
-FOUNDRY_MODEL = os.getenv("FOUNDRY_MODEL", "gpt-4.1-nano")
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL")
 
 
 # ============================================================
-# AZURE AI FOUNDRY CLIENT
+# GEMINI CLIENT
 # ============================================================
 
 def get_llm_client():
-    """Create and return the Azure AI Foundry OpenAI client."""
+    """Create and return the Gemini client."""
 
-    if not FOUNDRY_API_KEY:
-        raise ValueError("FOUNDRY_API_KEY is missing from .env")
+    if not GEMINI_API_KEY:
+        raise ValueError("GEMINI_API_KEY is missing from .env")
 
-    if not FOUNDRY_ENDPOINT:
-        raise ValueError("FOUNDRY_ENDPOINT is missing from .env")
+    if not GEMINI_MODEL:
+        raise ValueError("GEMINI_MODEL is missing from .env")
 
-    return OpenAI(
-        api_key=FOUNDRY_API_KEY,
-        base_url=FOUNDRY_ENDPOINT
-    )
+    return genai.Client(api_key=GEMINI_API_KEY)
 
 
 # ============================================================
@@ -43,32 +40,25 @@ def get_llm_client():
 # ============================================================
 
 def generate_response(prompt, system_message=None):
-    """
-    Generate a response using the configured Azure AI Foundry model.
-    """
+    """Generate a response using Gemini."""
 
     client = get_llm_client()
 
-    messages = []
-
-    if system_message:
-        messages.append({
-            "role": "system",
-            "content": system_message
-        })
-
-    messages.append({
-        "role": "user",
-        "content": prompt
-    })
-
-    response = client.chat.completions.create(
-        model=FOUNDRY_MODEL,
-        messages=messages,
+    config = types.GenerateContentConfig(
+        system_instruction=system_message,
         temperature=0.2
     )
 
-    return response.choices[0].message.content.strip()
+    response = client.models.generate_content(
+        model=GEMINI_MODEL,
+        contents=prompt,
+        config=config
+    )
+
+    if not response.text:
+        raise RuntimeError("Gemini returned an empty response.")
+
+    return response.text.strip()
 
 
 # ============================================================
@@ -76,29 +66,27 @@ def generate_response(prompt, system_message=None):
 # ============================================================
 
 def test_llm_connection():
-    """Verify that the configured model responds."""
 
-    response = generate_response(
-        prompt="Reply with exactly: Azure AI Foundry connection successful.",
+    return generate_response(
+        prompt="Reply with exactly: Gemini connection successful.",
         system_message="You are a helpful AI assistant."
     )
-
-    return response
 
 
 if __name__ == "__main__":
 
     print("=" * 60)
-    print("AZURE AI FOUNDRY CONNECTION TEST")
+    print("GEMINI CONNECTION TEST")
     print("=" * 60)
 
     try:
         result = test_llm_connection()
 
-        print("\nModel:", FOUNDRY_MODEL)
+        print("\nModel:", GEMINI_MODEL)
         print("Response:", result)
-        print("\nLLM connection test completed.")
+        print("\nGemini connection test completed.")
 
     except Exception as error:
         print("\nLLM CONNECTION FAILED")
-        print(error)
+        print(type(error).__name__, error)
+

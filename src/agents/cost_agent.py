@@ -127,18 +127,19 @@ DOMAIN_KEYWORDS = {
 }
 
 
+
 def identify_requested_domains(user_request):
 
-    request = user_request.lower()
+    request = user_request.lower().strip()
 
+    # Explicit request to analyse the complete infrastructure
     all_domain_phrases = [
         "all domains",
         "all six",
         "all infrastructure",
         "entire infrastructure",
         "complete infrastructure",
-        "overall infrastructure",
-        "everything"
+        "overall infrastructure"
     ]
 
     if any(phrase in request for phrase in all_domain_phrases):
@@ -154,10 +155,10 @@ def identify_requested_domains(user_request):
                 selected.append(domain)
                 break
 
-    if not selected:
-        return ALL_DOMAINS.copy()
-
+    # Do not analyse all domains when no domain is identified.
+    # Let the Supervisor handle general or unclassified questions.
     return selected
+
 
 
 # ============================================================
@@ -1698,5 +1699,24 @@ if __name__ == "__main__":
 
         asyncio.run(
             run_cost_agent(request)
+        )
+if __name__ == "__main__":
+
+    test_queries = [
+        "What is VMware?",
+        "Show storage utilization",
+        "Analyse backup failures",
+        "Explain what FinOps means",
+        "What is a hypervisor?",
+        "Analyse all infrastructure"
+    ]
+
+    for query in test_queries:
+
+        print("\nQuestion:", query)
+
+        print(
+            "Selected domains:",
+            identify_requested_domains(query)
         )
 
